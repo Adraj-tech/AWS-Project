@@ -1,0 +1,174 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Lene Kaun Jayega
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: Set to your Amplify URL after the first deploy
+  AlertEmail:
+    Type: String
+    Default: ''
+    Description: Email that receives alerts (never commit it)
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, '']]
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Timeout: 10
+    MemorySize: 256
+    CodeUri: backend/src/
+    Environment:
+      Variables:
+        WEDDINGS_TABLE: !Ref WeddingsTable
+        CARS_TABLE: !Ref CarsTable
+        GUESTS_TABLE: !Ref GuestsTable
+        PICKUPS_TABLE: !Ref PickupsTable
+
+Resources:
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedOrigin]
+        AllowMethods: [GET, POST]
+        AllowHeaders: [content-type]
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  WeddingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: weddingId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: weddingId, KeyType: HASH}
+
+  CarsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: weddingId, AttributeType: S}
+        - {AttributeName: carId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: weddingId, KeyType: HASH}
+        - {AttributeName: carId, KeyType: RANGE}
+
+  GuestsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: weddingId, AttributeType: S}
+        - {AttributeName: guestId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: weddingId, KeyType: HASH}
+        - {AttributeName: guestId, KeyType: RANGE}
+
+  PickupsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: weddingId, AttributeType: S}
+        - {AttributeName: pickupId, AttributeType: S}
+      KeySchema:
+        - {AttributeName: weddingId, KeyType: HASH}
+        - {AttributeName: pickupId, KeyType: RANGE}
+
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/health.handler
+      Events:
+        Route:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /health, Method: GET}
+
+  GuestsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/guests.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref WeddingsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref CarsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref GuestsTable}
+      Events:
+        Route:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /guests, Method: POST}
+
+  PlannerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/planner.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref CarsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref GuestsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref PickupsTable}
+      Events:
+        Route:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /planner, Method: POST}
+
+  ClaimFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/claim.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref CarsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref PickupsTable}
+      Events:
+        Route:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /claim, Method: POST}
+
+  DelayFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/delay.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref GuestsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref PickupsTable}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertTopic.TopicName}
+      Environment:
+        Variables:
+          ALERT_TOPIC_ARN: !Ref AlertTopic
+      Events:
+        Route:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /delay, Method: POST}
+
+  StaleFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/stale.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref GuestsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref PickupsTable}
+        - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertTopic.TopicName}
+      Environment:
+        Variables:
+          ALERT_TOPIC_ARN: !Ref AlertTopic
+      Events:
+        Every15Min:
+          Type: ScheduleV2
+          Properties: {ScheduleExpression: rate(15 minutes)}
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com
