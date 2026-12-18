@@ -2,87 +2,102 @@
 
 Every wedding guest picked up, even when the train runs late.
 
-> Status: in development. Only the project skeleton and `/health` API work so far.
+> Status: in development. Frontend and backend code are written and the backend
+> logic is tested with 25 unit tests. Deployment to AWS is being set up.
 
 ## Problem
 During wedding season, one family member has to get dozens of guests from the
 station with a few cars. Fog delays trains, families join or cancel late, and
 drivers can end up going for the same guests.
 
-## What it will do
-- [ ] Add cars, drivers, guests and train legs
-- [ ] Build a pickup plan (wheelchair and elderly guests first, families together)
-- [ ] Keep certain guests in separate cars
-- [ ] Let exactly one driver claim each pickup
-- [ ] Re-plan with minimal changes when a guest joins, cancels or changes station
-- [ ] Mark connections as safe, at risk or missed when a train is late
-- [ ] Email the host when that status changes
+## Features
+| Feature | Where | Status |
+|---|---|---|
+| Add cars and guests (elderly, wheelchair, train, arrival) | `cars`, `guests` handlers | Code written |
+| Pickup plan: wheelchair and elderly first, families together | `core/solver.mjs`, `planner` | Code written, unit tested |
+| One driver per pickup (no double claims) | `db/claims.mjs`, `claim` | Code written, unit tested |
+| Connection status (safe, risk, missed) for guests with two trains | `core/planner.mjs` | Code written, unit tested |
+| Alert only when the status changes, sent by email | `core/alert.mjs`, `delay` | Code written, unit tested |
+| Re-plan without touching already claimed pickups | `planner` | Code written |
 
 ## Hard parts
-1. **Patchy train updates:** old updates are treated as a delay range, and
-   platform change time is a minimum to maximum range.
-2. **Seating under constraints:** hard rules are never broken, soft preferences
-   are scored, and moving an assigned guest is penalised.
-3. **Accurate seats:** DynamoDB transactions and version checks stop double claims.
+1. **Patchy train updates:** a delay is added to the arrival time, and the time
+   to change platforms is a minimum to maximum range (longer for elderly and
+   wheelchair guests). A connection is `safe` only if even the worst case works.
+2. **Seating under constraints:** hard rules (seats, wheelchair space, family
+   together, keep-apart pairs) are never broken. Elderly guests get heater cars first.
+3. **Accurate seats:** a DynamoDB transaction updates the pickup and the car's free
+   seats together, with a version check, so two drivers cannot claim the same pickup.
 
-Train delays are entered by hosts and drivers. There is no live train API.
+## Limitations
+- Train delays are entered by hosts and drivers. There is no live train API.
+- Data in the demo is sample data.
+- The API accepts a second train (`train2`, `departure2`), but the guest form does
+  not have those fields yet.
+- There is no login yet. Driver screens use a link with the car id.
 
 ## Architecture
 | Part | AWS service |
 |---|---|
 | React frontend | Amplify Hosting |
-| REST endpoints | API Gateway (HTTP API) |
+| HTTP API | API Gateway |
 | Planner, claims, delays | Lambda |
-| Weddings, cars, guests, pickups | DynamoDB |
+| Weddings, cars, guests, pickups | DynamoDB (single table) |
 | Re-check old updates | EventBridge Scheduler |
-| Host alerts | SNS |
+| Email alerts | SNS |
+
+## API
+| Route | Purpose |
+|---|---|
+| `GET /health` | Health check |
+| `GET /state?weddingId=` | Cars, guests and pickups |
+| `POST /cars` | Add a car |
+| `POST /guests` | Add guests |
+| `POST /planner` | Build the pickup plan |
+| `POST /claim` | Driver claims a pickup |
+| `POST /delay` | Add delay minutes to a guest's train |
 
 ## Project structure
 ```
 frontend/              React + Vite + TypeScript
 backend/src/handlers/  Lambda functions
-backend/src/core/      Planner and alert logic
-backend/src/db/        DynamoDB access
-backend/tests/         Tests
+backend/src/core/      Solver, connection status, alerts
+backend/src/db/        DynamoDB access and claim transaction
+backend/tests/         Unit tests
 template.yaml          AWS resources (SAM)
-seed.json              Sample data
 ```
 
 ## Requirements
-Node.js 24, Git, AWS CLI, AWS SAM CLI, an AWS account.
-
-## Setup
-```bash
-git clone https://github.com/Adraj-tech/AWS-Project.git
-cd AWS-Project
-aws configure          # region: ap-south-1
-```
-
-## Deploy the backend
-```bash
-sam build
-sam deploy --parameter-overrides AlertEmail=you@example.com
-```
-Copy the `ApiUrl` output and confirm the SNS subscription email.
+Node.js 24, Git, AWS CLI (2.32 or later), AWS SAM CLI, an AWS account.
 
 ## Run the frontend
 ```bash
 cd frontend
-cp .env.example .env   # paste ApiUrl into VITE_API_URL
 npm install
 npm run dev
 ```
-The page should show `API: connected`.
+With `VITE_API_URL` empty in `frontend/.env`, the app runs in demo mode and keeps
+data in the browser only.
+
+## Deploy the backend
+```bash
+aws login
+sam build
+sam deploy --parameter-overrides AlertEmail=you@example.com
+```
+Copy the `ApiUrl` output, confirm the SNS subscription email, then put the URL
+into `frontend/.env` as `VITE_API_URL` (no trailing slash).
 
 ## Deploy the frontend
 1. In Amplify, create an app from this GitHub repo, branch `main`.
 2. Select monorepo and set the app root to `frontend`.
 3. Add the environment variable `VITE_API_URL`.
-4. Redeploy the backend, adding `AllowedOrigin=<Amplify URL>` to the overrides.
+4. Redeploy the backend with `AllowedOrigin=<Amplify URL>` added to the overrides.
 
 ## Test
 ```bash
 cd backend
+npm install
 npm test
 ```
 
@@ -92,5 +107,5 @@ sam delete
 ```
 
 ## AI tools and credits
-- Claude: project planning, starter code and documentation
-- React, Vite, TypeScript and AWS SAM
+- Claude: planning, starter code, interface and documentation
+- React, Vite, TypeScript, AWS SAM and the AWS SDK for JavaScript

@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Lene Kaun Jayega
+Description: StationSaathi
 
 Parameters:
   AllowedOrigin:
@@ -23,10 +23,7 @@ Globals:
     CodeUri: backend/src/
     Environment:
       Variables:
-        WEDDINGS_TABLE: !Ref WeddingsTable
-        CARS_TABLE: !Ref CarsTable
-        GUESTS_TABLE: !Ref GuestsTable
-        PICKUPS_TABLE: !Ref PickupsTable
+        TABLE_NAME: !Ref Table
 
 Resources:
   Api:
@@ -36,6 +33,17 @@ Resources:
         AllowOrigins: [!Ref AllowedOrigin]
         AllowMethods: [GET, POST]
         AllowHeaders: [content-type]
+
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: PK, AttributeType: S}
+        - {AttributeName: SK, AttributeType: S}
+      KeySchema:
+        - {AttributeName: PK, KeyType: HASH}
+        - {AttributeName: SK, KeyType: RANGE}
 
   AlertTopic:
     Type: AWS::SNS::Topic
@@ -48,48 +56,6 @@ Resources:
       Protocol: email
       Endpoint: !Ref AlertEmail
 
-  WeddingsTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - {AttributeName: weddingId, AttributeType: S}
-      KeySchema:
-        - {AttributeName: weddingId, KeyType: HASH}
-
-  CarsTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - {AttributeName: weddingId, AttributeType: S}
-        - {AttributeName: carId, AttributeType: S}
-      KeySchema:
-        - {AttributeName: weddingId, KeyType: HASH}
-        - {AttributeName: carId, KeyType: RANGE}
-
-  GuestsTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - {AttributeName: weddingId, AttributeType: S}
-        - {AttributeName: guestId, AttributeType: S}
-      KeySchema:
-        - {AttributeName: weddingId, KeyType: HASH}
-        - {AttributeName: guestId, KeyType: RANGE}
-
-  PickupsTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - {AttributeName: weddingId, AttributeType: S}
-        - {AttributeName: pickupId, AttributeType: S}
-      KeySchema:
-        - {AttributeName: weddingId, KeyType: HASH}
-        - {AttributeName: pickupId, KeyType: RANGE}
-
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -99,14 +65,34 @@ Resources:
           Type: HttpApi
           Properties: {ApiId: !Ref Api, Path: /health, Method: GET}
 
+  StateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/state.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
+      Events:
+        Route:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /state, Method: GET}
+
+  CarsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/cars.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
+      Events:
+        Route:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /cars, Method: POST}
+
   GuestsFunction:
     Type: AWS::Serverless::Function
     Properties:
       Handler: handlers/guests.handler
       Policies:
-        - DynamoDBCrudPolicy: {TableName: !Ref WeddingsTable}
-        - DynamoDBCrudPolicy: {TableName: !Ref CarsTable}
-        - DynamoDBCrudPolicy: {TableName: !Ref GuestsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
       Events:
         Route:
           Type: HttpApi
@@ -117,9 +103,7 @@ Resources:
     Properties:
       Handler: handlers/planner.handler
       Policies:
-        - DynamoDBCrudPolicy: {TableName: !Ref CarsTable}
-        - DynamoDBCrudPolicy: {TableName: !Ref GuestsTable}
-        - DynamoDBCrudPolicy: {TableName: !Ref PickupsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
       Events:
         Route:
           Type: HttpApi
@@ -130,8 +114,7 @@ Resources:
     Properties:
       Handler: handlers/claim.handler
       Policies:
-        - DynamoDBCrudPolicy: {TableName: !Ref CarsTable}
-        - DynamoDBCrudPolicy: {TableName: !Ref PickupsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
       Events:
         Route:
           Type: HttpApi
@@ -142,8 +125,7 @@ Resources:
     Properties:
       Handler: handlers/delay.handler
       Policies:
-        - DynamoDBCrudPolicy: {TableName: !Ref GuestsTable}
-        - DynamoDBCrudPolicy: {TableName: !Ref PickupsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
         - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertTopic.TopicName}
       Environment:
         Variables:
@@ -158,8 +140,7 @@ Resources:
     Properties:
       Handler: handlers/stale.handler
       Policies:
-        - DynamoDBCrudPolicy: {TableName: !Ref GuestsTable}
-        - DynamoDBCrudPolicy: {TableName: !Ref PickupsTable}
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
         - SNSPublishMessagePolicy: {TopicName: !GetAtt AlertTopic.TopicName}
       Environment:
         Variables:

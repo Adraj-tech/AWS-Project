@@ -1,6 +1,6 @@
 version = 0.1
 [default.deploy.parameters]
-stack_name = "lene-kaun-jayega"
+stack_name = "stationsaathi"
 region = "ap-south-1"
 resolve_s3 = true
 capabilities = "CAPABILITY_IAM"
