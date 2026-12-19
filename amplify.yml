@@ -9,6 +9,7 @@ applications:
             - npm ci
         build:
           commands:
+            - env | grep -E '^VITE_' > .env.production
             - npm run build
       artifacts:
         baseDirectory: dist
