@@ -104,6 +104,20 @@ Resources:
           Type: HttpApi
           Properties: {ApiId: !Ref Api, Path: /guests, Method: DELETE}
 
+  WeddingsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/weddings.handler
+      Policies:
+        - DynamoDBCrudPolicy: {TableName: !Ref Table}
+      Events:
+        List:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /weddings, Method: GET}
+        Remove:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /weddings, Method: DELETE}
+
   PlannerFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -159,3 +173,4 @@ Resources:
 Outputs:
   ApiUrl:
     Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com
+    

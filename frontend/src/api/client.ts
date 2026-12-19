@@ -18,6 +18,7 @@ export type Pickup = {
   risk?: 'safe' | 'risk' | 'missed';
 };
 export type State = { cars: Car[]; guests: Guest[]; pickups: Pickup[] };
+export type WeddingSummary = { weddingId: string; createdAt: string; cars: number; guests: number };
 
 const API_URL = import.meta.env.VITE_API_URL ?? '';
 export const DEMO = !API_URL; // no backend: data stays in this browser tab
@@ -38,7 +39,9 @@ async function send<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: o
     body: body ? JSON.stringify({ weddingId: getWedding(), ...body }) : undefined,
   });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.message ?? `Request failed (${res.status})`);
+  if (!res.ok) {
+    throw Object.assign(new Error(data?.message ?? `Request failed (${res.status})`), { status: res.status });
+  }
   return data as T;
 }
 
@@ -111,4 +114,20 @@ export async function addDelay(guestId: string, delayMin: number) {
   }
   const g = mock.guests.find((x) => x.guestId === guestId);
   if (g) g.delayMin += delayMin;
+}
+
+export async function getWeddings(): Promise<WeddingSummary[]> {
+  if (DEMO) {
+    return [{ weddingId: getWedding(), createdAt: '', cars: mock.cars.length, guests: mock.guests.length }];
+  }
+  const d = await send<{ weddings: WeddingSummary[] }>('GET', '/weddings');
+  return d.weddings;
+}
+
+export async function removeWedding(weddingId: string, force = false) {
+  if (DEMO) {
+    mock = { cars: [], guests: [], pickups: [] };
+    return;
+  }
+  await send('DELETE', `/weddings?weddingId=${weddingId}&force=${force ? 1 : 0}`);
 }

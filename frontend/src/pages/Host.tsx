@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   addDelay,
   getWedding,
+  getWeddings,
   isValidWedding,
   makePlan,
   removeCar,
   removeGuest,
+  removeWedding,
   setWedding,
+  type WeddingSummary,
 } from '../api/client';
 import { useStation } from '../api/useStation';
 import CarForm from '../components/CarForm';
@@ -18,7 +21,10 @@ const riskTone = { safe: 'ok', risk: 'warn', missed: 'bad' } as const;
 
 export default function Host() {
   const { cars, guests, pickups, error, run } = useStation();
-  const [draft, setDraft] = useState(getWedding());
+  const current = getWedding();
+  const [draft, setDraft] = useState(current);
+  const [weddings, setWeddings] = useState<WeddingSummary[]>([]);
+  const [wError, setWError] = useState('');
 
   const people = guests.reduce((n, g) => n + g.count, 0);
   const assigned = pickups.length;
@@ -33,6 +39,23 @@ export default function Host() {
   const copyLink = (carId: string) =>
     navigator.clipboard?.writeText(`${location.origin}${location.pathname}#driver/${carId}`);
 
+  const loadWeddings = () =>
+    getWeddings()
+      .then((w) => {
+        setWeddings(w);
+        setWError('');
+      })
+      .catch((e: Error) => setWError(e.message));
+
+  useEffect(() => {
+    loadWeddings();
+  }, []);
+
+  const openWedding = (weddingId: string) => {
+    setWedding(weddingId);
+    location.reload();
+  };
+
   const switchWedding = (e: React.FormEvent) => {
     e.preventDefault();
     const v = draft.trim();
@@ -40,12 +63,35 @@ export default function Host() {
       window.alert('Wedding ID sirf letters, numbers aur - ka ho (40 characters tak)');
       return;
     }
-    setWedding(v);
-    location.reload();
+    openWedding(v);
   };
 
-  const confirmRun = (msg: string, action: () => Promise<unknown>) => {
-    if (window.confirm(msg)) run(action);
+  const deleteWedding = async (weddingId: string) => {
+    if (!window.confirm(`Wedding "${weddingId}" aur uska sara data delete karna hai?`)) return;
+    try {
+      await removeWedding(weddingId);
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status !== 409) {
+        setWError((e as Error).message);
+        return;
+      }
+      if (!window.confirm(`"${weddingId}" mein claimed pickups hain. Phir bhi poori wedding delete karni hai?`)) {
+        return;
+      }
+      try {
+        await removeWedding(weddingId, true);
+      } catch (err) {
+        setWError((err as Error).message);
+        return;
+      }
+    }
+    if (weddingId === current) {
+      setWedding('w1');
+      location.reload();
+    } else {
+      loadWeddings();
+    }
   };
 
   return (
@@ -53,7 +99,7 @@ export default function Host() {
       {error && <p className="error">{error}</p>}
 
       <section className="card">
-        <h2>Wedding: {getWedding()}</h2>
+        <h2>Wedding: {current}</h2>
         <form className="row" onSubmit={switchWedding}>
           <input
             value={draft}
@@ -62,6 +108,45 @@ export default function Host() {
           />
           <button>Is wedding par jao</button>
         </form>
+      </section>
+
+      <section className="card">
+        <div className="head">
+          <h2>Saari weddings</h2>
+          <button className="ghost small" onClick={loadWeddings}>Refresh</button>
+        </div>
+        {wError && <p className="error">{wError}</p>}
+        {weddings.length === 0 ? (
+          <p className="empty">Koi wedding nahi mili.</p>
+        ) : (
+          <div className="list">
+            {weddings.map((w) => (
+              <div className="card item" key={w.weddingId}>
+                <div>
+                  <h3>
+                    {w.weddingId}{' '}
+                    {w.weddingId === current && <span className="meta">(abhi yahi)</span>}
+                  </h3>
+                  <p className="meta">
+                    {w.guests} mehman, {w.cars} gaadi
+                  </p>
+                </div>
+                <div className="actions">
+                  <button
+                    className="ghost small"
+                    disabled={w.weddingId === current}
+                    onClick={() => openWedding(w.weddingId)}
+                  >
+                    Kholo
+                  </button>
+                  <button className="ghost small" onClick={() => deleteWedding(w.weddingId)}>
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <div className="stats">
@@ -100,7 +185,7 @@ export default function Host() {
                   <button className="ghost small" onClick={() => copyLink(c.carId)}>Copy link</button>
                   <button
                     className="ghost small"
-                    onClick={() => confirmRun(`${c.name} gaadi hatani hai?`, () => removeCar(c.carId))}
+                    onClick={() => window.confirm(`${c.name} gaadi hatani hai?`) && run(() => removeCar(c.carId))}
                   >
                     Hatao
                   </button>
@@ -155,7 +240,7 @@ export default function Host() {
                     </button>
                     <button
                       className="ghost small"
-                      onClick={() => confirmRun(`${g.name} ko hatana hai?`, () => removeGuest(g.guestId))}
+                      onClick={() => window.confirm(`${g.name} ko hatana hai?`) && run(() => removeGuest(g.guestId))}
                     >
                       Hatao
                     </button>
