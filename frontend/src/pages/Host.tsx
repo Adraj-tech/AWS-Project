@@ -3,6 +3,7 @@ import { useStation } from '../api/useStation';
 import CarForm from '../components/CarForm';
 import Chip from '../components/Chip';
 import GuestForm from '../components/GuestForm';
+import { byArrival, effectiveArrival } from '../lib/time';
 
 const riskTone = { safe: 'ok', risk: 'warn', missed: 'bad' } as const;
 
@@ -11,6 +12,9 @@ export default function Host() {
   const people = guests.reduce((n, g) => n + g.count, 0);
   const assigned = pickups.length;
   const late = guests.filter((g) => g.delayMin > 0).length;
+
+  // Sorted list: effective arrival (original + delay) ke hisaab se
+  const sortedGuests = [...guests].sort(byArrival);
 
   const used = (carId: string) =>
     pickups
@@ -51,7 +55,9 @@ export default function Host() {
                     {c.wheelchair && <Chip>Wheelchair space</Chip>}
                     <Chip>{used(c.carId)}/{c.seats} seats used</Chip>
                   </div>
-                  <div className="bar"><i style={{ width: `${Math.min(100, (used(c.carId) / c.seats) * 100)}%` }} /></div>
+                  <div className="bar">
+                    <i style={{ width: `${Math.min(100, (used(c.carId) / c.seats) * 100)}%` }} />
+                  </div>
                 </div>
                 <div className="actions">
                   <a className="btn ghost small" href={`#driver/${c.carId}`}>Driver screen</a>
@@ -66,31 +72,47 @@ export default function Host() {
       <section>
         <div className="head">
           <h2>Pickup plan</h2>
-          <button onClick={() => run(makePlan)} disabled={!cars.length || !guests.length}>Make plan</button>
+          <button onClick={() => run(makePlan)} disabled={!cars.length || !guests.length}>
+            Make plan
+          </button>
         </div>
         {guests.length === 0 ? (
           <p className="empty">Add guests to see their pickups here.</p>
         ) : (
           <div className="list">
-            {guests.map((g) => {
+            {sortedGuests.map((g) => {
               const p = pickups.find((x) => x.guestId === g.guestId);
               const car = cars.find((c) => c.carId === p?.carId);
               return (
                 <div className="card item" key={g.guestId}>
                   <div>
-                    <h3>{g.name} <span className="meta">({g.count})</span></h3>
-                    <p className="meta">{g.train}, arrives {g.arrival}</p>
+                    <h3>
+                      {g.name} <span className="meta">({g.count})</span>
+                    </h3>
+                    <p className="meta">
+                      {g.train}, arrives {effectiveArrival(g)}
+                      {g.delayMin > 0 && <> (pehle {g.arrival})</>}
+                    </p>
                     <div className="chips">
                       {g.elderly && <Chip>Elderly</Chip>}
                       {g.wheelchair && <Chip>Wheelchair</Chip>}
                       {g.delayMin > 0 && <Chip tone="warn">Late {g.delayMin} min</Chip>}
                       {p?.risk && <Chip tone={riskTone[p.risk]}>{p.risk}</Chip>}
-                      {car
-                        ? <Chip tone={p!.status === 'claimed' ? 'ok' : ''}>{car.name}, {p!.status}</Chip>
-                        : <Chip tone="bad">Not assigned</Chip>}
+                      {car ? (
+                        <Chip tone={p!.status === 'claimed' ? 'ok' : ''}>
+                          {car.name}, {p!.status}
+                        </Chip>
+                      ) : (
+                        <Chip tone="bad">Not assigned</Chip>
+                      )}
                     </div>
                   </div>
-                  <button className="ghost small" onClick={() => run(() => addDelay(g.guestId, 30))}>+30 min late</button>
+                  <button
+                    className="ghost small"
+                    onClick={() => run(() => addDelay(g.guestId, 30))}
+                  >
+                    +30 min late
+                  </button>
                 </div>
               );
             })}
