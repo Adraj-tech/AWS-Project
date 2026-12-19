@@ -30,16 +30,28 @@ export async function getItem(PK, SK) {
   return res.Item ?? null;
 }
 
-// Ek wedding ke andar kisi prefix wale saare items
+// Ek wedding ke andar kisi prefix wale saare items.
+// prefix khaali ho to begins_with nahi lagta (DynamoDB khaali string key par error deta hai).
 export async function listItems(PK, prefix = "") {
   const items = [];
   let ExclusiveStartKey;
+
+  const names = { "#pk": "PK" };
+  const values = { ":pk": PK };
+  let condition = "#pk = :pk";
+  if (prefix) {
+    names["#sk"] = "SK";
+    values[":sk"] = prefix;
+    condition += " AND begins_with(#sk, :sk)";
+  }
+
   do {
     const res = await doc.send(
       new QueryCommand({
         TableName: TABLE,
-        KeyConditionExpression: "PK = :pk AND begins_with(SK, :sk)",
-        ExpressionAttributeValues: { ":pk": PK, ":sk": prefix },
+        KeyConditionExpression: condition,
+        ExpressionAttributeNames: names,
+        ExpressionAttributeValues: values,
         ExclusiveStartKey,
       })
     );
