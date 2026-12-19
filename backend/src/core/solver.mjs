@@ -23,7 +23,7 @@ export function solve({ guests, cars, keepApart = [] }) {
         (b === guestId && car.members.some((m) => m.guestId === a))
     );
 
-  const sorted = [...guests].sort((a, b) => priority(b) - priority(a) || b.count - a.count);
+  const sorted = [...guests].sort((a, b) => priority(b) - priority(a));
   const assignments = [];
   const unassigned = [];
 

@@ -4,9 +4,14 @@ import {
   PutCommand,
   GetCommand,
   QueryCommand,
+  DeleteCommand,
 } from "@aws-sdk/lib-dynamodb";
 
 export const TABLE = process.env.TABLE_NAME;
+
+export async function deleteItem(PK, SK) {
+  await doc.send(new DeleteCommand({ TableName: TABLE, Key: { PK, SK } }));
+}
 
 export const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   marshallOptions: { removeUndefinedValues: true },

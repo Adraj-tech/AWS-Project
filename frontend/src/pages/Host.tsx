@@ -1,4 +1,13 @@
-import { addDelay, makePlan } from '../api/client';
+import { useState } from 'react';
+import {
+  addDelay,
+  getWedding,
+  isValidWedding,
+  makePlan,
+  removeCar,
+  removeGuest,
+  setWedding,
+} from '../api/client';
 import { useStation } from '../api/useStation';
 import CarForm from '../components/CarForm';
 import Chip from '../components/Chip';
@@ -9,11 +18,11 @@ const riskTone = { safe: 'ok', risk: 'warn', missed: 'bad' } as const;
 
 export default function Host() {
   const { cars, guests, pickups, error, run } = useStation();
+  const [draft, setDraft] = useState(getWedding());
+
   const people = guests.reduce((n, g) => n + g.count, 0);
   const assigned = pickups.length;
   const late = guests.filter((g) => g.delayMin > 0).length;
-
-  // Sorted list: effective arrival (original + delay) ke hisaab se
   const sortedGuests = [...guests].sort(byArrival);
 
   const used = (carId: string) =>
@@ -24,9 +33,36 @@ export default function Host() {
   const copyLink = (carId: string) =>
     navigator.clipboard?.writeText(`${location.origin}${location.pathname}#driver/${carId}`);
 
+  const switchWedding = (e: React.FormEvent) => {
+    e.preventDefault();
+    const v = draft.trim();
+    if (!isValidWedding(v)) {
+      window.alert('Wedding ID sirf letters, numbers aur - ka ho (40 characters tak)');
+      return;
+    }
+    setWedding(v);
+    location.reload();
+  };
+
+  const confirmRun = (msg: string, action: () => Promise<unknown>) => {
+    if (window.confirm(msg)) run(action);
+  };
+
   return (
     <>
       {error && <p className="error">{error}</p>}
+
+      <section className="card">
+        <h2>Wedding: {getWedding()}</h2>
+        <form className="row" onSubmit={switchWedding}>
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Wedding ID (jaise w2)"
+          />
+          <button>Is wedding par jao</button>
+        </form>
+      </section>
 
       <div className="stats">
         <div className="stat"><b>{cars.length}</b><span>Cars</span></div>
@@ -62,6 +98,12 @@ export default function Host() {
                 <div className="actions">
                   <a className="btn ghost small" href={`#driver/${c.carId}`}>Driver screen</a>
                   <button className="ghost small" onClick={() => copyLink(c.carId)}>Copy link</button>
+                  <button
+                    className="ghost small"
+                    onClick={() => confirmRun(`${c.name} gaadi hatani hai?`, () => removeCar(c.carId))}
+                  >
+                    Hatao
+                  </button>
                 </div>
               </div>
             ))}
@@ -107,12 +149,17 @@ export default function Host() {
                       )}
                     </div>
                   </div>
-                  <button
-                    className="ghost small"
-                    onClick={() => run(() => addDelay(g.guestId, 30))}
-                  >
-                    +30 min late
-                  </button>
+                  <div className="actions">
+                    <button className="ghost small" onClick={() => run(() => addDelay(g.guestId, 30))}>
+                      +30 min late
+                    </button>
+                    <button
+                      className="ghost small"
+                      onClick={() => confirmRun(`${g.name} ko hatana hai?`, () => removeGuest(g.guestId))}
+                    >
+                      Hatao
+                    </button>
+                  </div>
                 </div>
               );
             })}

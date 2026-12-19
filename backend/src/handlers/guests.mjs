@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { addGuest } from '../db/client.mjs';
 import { toMinutes } from '../core/planner.mjs';
-import { ensureWedding } from '../db/store.mjs';
+import { ensureWedding, removeGuest } from '../db/store.mjs';
 import { parse, reply, validId } from '../http.mjs';
 
 const TIME = /^\d{2}:\d{2}$/;
 
-export const handler = async (event) => {
+async function createGuest(event) {
   const b = parse(event);
   if (!b || !validId(b.weddingId) || !b.name || !b.train || !TIME.test(b.arrival ?? '')) {
     return reply(400, { message: 'weddingId, name, train and arrival (HH:MM) are required' });
@@ -35,4 +35,17 @@ export const handler = async (event) => {
     legs,
   });
   return reply(201, { guestId });
+}
+
+export const handler = async (event) => {
+  // DELETE /guests?weddingId=&guestId=
+  if (event.requestContext?.http?.method === 'DELETE') {
+    const q = event.queryStringParameters ?? {};
+    if (!validId(q.weddingId) || !validId(q.guestId)) {
+      return reply(400, { message: 'weddingId and guestId are required' });
+    }
+    const r = await removeGuest(q.weddingId, q.guestId);
+    return r.ok ? reply(200, { ok: true }) : reply(r.status, { message: r.message });
+  }
+  return createGuest(event);
 };

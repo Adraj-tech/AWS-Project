@@ -1,41 +1,88 @@
 export type Car = { carId: string; name: string; driver: string; seats: number; wheelchair: boolean };
-export type Guest = { guestId: string; name: string; count: number; elderly: boolean; wheelchair: boolean; train: string; arrival: string; delayMin: number };
-export type Pickup = { pickupId: string; guestId: string; carId: string; status: 'open' | 'claimed'; version: number; risk?: 'safe' | 'risk' | 'missed' };
+export type Guest = {
+  guestId: string;
+  name: string;
+  count: number;
+  elderly: boolean;
+  wheelchair: boolean;
+  train: string;
+  arrival: string;
+  delayMin: number;
+};
+export type Pickup = {
+  pickupId: string;
+  guestId: string;
+  carId: string;
+  status: 'open' | 'claimed';
+  version: number;
+  risk?: 'safe' | 'risk' | 'missed';
+};
 export type State = { cars: Car[]; guests: Guest[]; pickups: Pickup[] };
 
 const API_URL = import.meta.env.VITE_API_URL ?? '';
-const WEDDING = 'w1';
 export const DEMO = !API_URL; // no backend: data stays in this browser tab
 
-const mock: State = { cars: [], guests: [], pickups: [] };
+// Wedding ID browser mein save hoti hai. Default 'w1'.
+const WEDDING_KEY = 'stationsaathi.wedding';
+export const getWedding = (): string => localStorage.getItem(WEDDING_KEY) || 'w1';
+export const setWedding = (id: string) => localStorage.setItem(WEDDING_KEY, id.trim());
+export const isValidWedding = (id: string) => /^[\w-]{1,40}$/.test(id);
+
+let mock: State = { cars: [], guests: [], pickups: [] };
 const id = () => Math.random().toString(36).slice(2, 8);
 
-async function call<T>(path: string, body?: object): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, body && {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ weddingId: WEDDING, ...body }),
+async function send<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: object): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: body ? { 'content-type': 'application/json' } : undefined,
+    body: body ? JSON.stringify({ weddingId: getWedding(), ...body }) : undefined,
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? `Request failed (${res.status})`);
-  return res.json();
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.message ?? `Request failed (${res.status})`);
+  return data as T;
 }
 
 export async function getState(): Promise<State> {
-  return DEMO ? structuredClone(mock) : call<State>(`/state?weddingId=${WEDDING}`);
+  return DEMO ? structuredClone(mock) : send<State>('GET', `/state?weddingId=${getWedding()}`);
 }
 
 export async function addCar(car: Omit<Car, 'carId'>) {
   if (DEMO) mock.cars.push({ ...car, carId: id() });
-  else await call('/cars', car);
+  else await send('POST', '/cars', car);
+}
+
+export async function removeCar(carId: string) {
+  if (DEMO) {
+    if (mock.pickups.some((p) => p.carId === carId && p.status === 'claimed'))
+      throw new Error('is gaadi ke pickup claim ho chuke hain, pehle unhe hatao');
+    mock.cars = mock.cars.filter((c) => c.carId !== carId);
+    mock.pickups = mock.pickups.filter((p) => p.carId !== carId);
+    return;
+  }
+  await send('DELETE', `/cars?weddingId=${getWedding()}&carId=${carId}`);
 }
 
 export async function addGuest(guest: Omit<Guest, 'guestId' | 'delayMin'>) {
   if (DEMO) mock.guests.push({ ...guest, guestId: id(), delayMin: 0 });
-  else await call('/guests', guest);
+  else await send('POST', '/guests', guest);
+}
+
+export async function removeGuest(guestId: string) {
+  if (DEMO) {
+    if (mock.pickups.some((p) => p.guestId === guestId && p.status === 'claimed'))
+      throw new Error('is mehman ka pickup claim ho chuka hai, pehle use hatao');
+    mock.guests = mock.guests.filter((g) => g.guestId !== guestId);
+    mock.pickups = mock.pickups.filter((p) => p.guestId !== guestId);
+    return;
+  }
+  await send('DELETE', `/guests?weddingId=${getWedding()}&guestId=${guestId}`);
 }
 
 export async function makePlan() {
-  if (!DEMO) { await call('/planner', {}); return; }
+  if (!DEMO) {
+    await send('POST', '/planner', {});
+    return;
+  }
   // Rough stand-in only. The real solver belongs in the backend.
   const free = new Map(mock.cars.map((c) => [c.carId, c.seats]));
   mock.pickups = mock.guests.flatMap((g) => {
@@ -47,7 +94,10 @@ export async function makePlan() {
 }
 
 export async function claim(p: Pickup) {
-  if (!DEMO) { await call('/claim', { pickupId: p.pickupId, carId: p.carId, version: p.version }); return; }
+  if (!DEMO) {
+    await send('POST', '/claim', { pickupId: p.pickupId, carId: p.carId, version: p.version });
+    return;
+  }
   const found = mock.pickups.find((x) => x.pickupId === p.pickupId);
   if (!found || found.status !== 'open') throw new Error('Already claimed');
   found.status = 'claimed';
@@ -55,7 +105,10 @@ export async function claim(p: Pickup) {
 }
 
 export async function addDelay(guestId: string, delayMin: number) {
-  if (!DEMO) { await call('/delay', { guestId, delayMin }); return; }
+  if (!DEMO) {
+    await send('POST', '/delay', { guestId, delayMin });
+    return;
+  }
   const g = mock.guests.find((x) => x.guestId === guestId);
   if (g) g.delayMin += delayMin;
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DeleteCommand } from '@aws-sdk/lib-dynamodb';
 import { doc, getWeddingData, putItem, TABLE, weddingKey } from '../db/client.mjs';
-import { planWedding } from '../core/planner.mjs';
+import { planWedding, toMinutes } from '../core/planner.mjs';
 import { ensureWedding } from '../db/store.mjs';
 import { parse, reply, validId } from '../http.mjs';
 
@@ -19,13 +19,22 @@ export const handler = async (event) => {
     claimed.filter((p) => guests.find((g) => g.guestId === p.guestId)?.wheelchair).map((p) => p.carId)
   );
 
+  // Effective arrival: original time + delay (leg 1 ka delay, jaisa frontend dikhata hai).
+  // Jo pehle pahunchega, use pehle seat milegi.
+  const arrivalOf = (g) => {
+    const leg1 = legs.find((l) => l.guestId === g.guestId && l.legNo === 1);
+    return toMinutes(g.arrival) + (leg1?.delayMin ?? 0);
+  };
+
   const solverCars = cars.map((c) => ({
     carId: c.carId,
     seats: c.seatsFree,
     wheelchairSpace: c.wheelchairSpace && !wheelTaken.has(c.carId),
     heater: !!c.heater,
   }));
-  const todo = guests.filter((g) => !claimedGuests.has(g.guestId));
+  const todo = guests
+    .filter((g) => !claimedGuests.has(g.guestId))
+    .sort((a, b) => arrivalOf(a) - arrivalOf(b));
   const plan = planWedding({ guests: todo, legs, cars: solverCars });
 
   for (const p of pickups.filter((x) => x.status === 'open')) {

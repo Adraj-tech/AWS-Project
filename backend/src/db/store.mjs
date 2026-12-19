@@ -1,5 +1,5 @@
 import { guestStatus } from '../core/planner.mjs';
-import { createWedding, getItem, getWeddingData, weddingKey } from './client.mjs';
+import { createWedding, deleteItem, getItem, getWeddingData, weddingKey } from './client.mjs';
 
 export async function ensureWedding(weddingId) {
   if (await getItem(weddingKey(weddingId), 'META')) return;
@@ -52,4 +52,31 @@ export async function loadState(weddingId) {
       risk: guestById.has(p.guestId) ? riskOf(guestById.get(p.guestId), legs) : undefined,
     })),
   };
+}
+
+// Gaadi delete. Claimed pickup ho to mana. Open pickups bhi saath mein jaayenge.
+export async function removeCar(weddingId, carId) {
+  const PK = weddingKey(weddingId);
+  const { cars, pickups } = await getWeddingData(weddingId);
+  if (!cars.some((c) => c.carId === carId)) return { ok: false, status: 404, message: 'car not found' };
+  if (pickups.some((p) => p.carId === carId && p.status === 'claimed'))
+    return { ok: false, status: 409, message: 'is gaadi ke pickup claim ho chuke hain, pehle unhe hatao' };
+
+  await deleteItem(PK, `CAR#${carId}`);
+  for (const p of pickups.filter((x) => x.carId === carId)) await deleteItem(PK, p.SK);
+  return { ok: true };
+}
+
+// Mehman (family) delete. Legs aur open pickups bhi hatenge.
+export async function removeGuest(weddingId, guestId) {
+  const PK = weddingKey(weddingId);
+  const { guests, legs, pickups } = await getWeddingData(weddingId);
+  if (!guests.some((g) => g.guestId === guestId)) return { ok: false, status: 404, message: 'guest not found' };
+  if (pickups.some((p) => p.guestId === guestId && p.status === 'claimed'))
+    return { ok: false, status: 409, message: 'is mehman ka pickup claim ho chuka hai, pehle use hatao' };
+
+  await deleteItem(PK, `GUEST#${guestId}`);
+  for (const l of legs.filter((x) => x.guestId === guestId)) await deleteItem(PK, l.SK);
+  for (const p of pickups.filter((x) => x.guestId === guestId)) await deleteItem(PK, p.SK);
+  return { ok: true };
 }
