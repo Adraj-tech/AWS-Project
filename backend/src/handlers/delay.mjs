@@ -25,8 +25,8 @@ export const handler = async (event) => {
     new UpdateCommand({
       TableName: TABLE,
       Key: { PK: weddingKey(b.weddingId), SK: `LEG#${b.guestId}#1` },
-      UpdateExpression: 'SET delayMin = if_not_exists(delayMin, :zero) + :n',
-      ExpressionAttributeValues: { ':zero': 0, ':n': minutes },
+      UpdateExpression: 'SET delayMin = if_not_exists(delayMin, :zero) + :n, delayAt = :now REMOVE staleAlerted',
+      ExpressionAttributeValues: { ':zero': 0, ':n': minutes, ':now': new Date().toISOString() },
     })
   );
 

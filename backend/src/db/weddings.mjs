@@ -1,19 +1,19 @@
-import { ScanCommand } from '@aws-sdk/lib-dynamodb';
+import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { deleteItem, doc, getWeddingData, listItems, TABLE, weddingKey } from './client.mjs';
 
 const idOf = (PK) => PK.replace('WEDDING#', '');
 
-// Sab weddings ki list. Har wedding ka META item scan karke, phir uska count nikalta hai.
-export async function listWeddings() {
+// Is host ki weddings (GSI1 se, Scan nahi). Har wedding ka count alag se nikalta hai.
+export async function listWeddings(sub) {
   const metas = [];
   let ExclusiveStartKey;
   do {
     const res = await doc.send(
-      new ScanCommand({
+      new QueryCommand({
         TableName: TABLE,
-        FilterExpression: '#sk = :meta',
-        ExpressionAttributeNames: { '#sk': 'SK' },
-        ExpressionAttributeValues: { ':meta': 'META' },
+        IndexName: 'ByOwner',
+        KeyConditionExpression: 'GSI1PK = :o',
+        ExpressionAttributeValues: { ':o': `OWNER#${sub}` },
         ExclusiveStartKey,
       })
     );

@@ -2,14 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { DeleteCommand } from '@aws-sdk/lib-dynamodb';
 import { doc, getWeddingData, putItem, TABLE, weddingKey } from '../db/client.mjs';
 import { planWedding, toMinutes } from '../core/planner.mjs';
-import { ensureWedding } from '../db/store.mjs';
-import { parse, reply, validId } from '../http.mjs';
+import { authorizeWedding } from '../db/owner.mjs';
+import { parse, reply, userOf, validId } from '../http.mjs';
 
 export const handler = async (event) => {
   const b = parse(event);
   if (!b || !validId(b.weddingId)) return reply(400, { message: 'weddingId is required' });
 
-  await ensureWedding(b.weddingId);
+  const auth = await authorizeWedding(b.weddingId, userOf(event));
+  if (!auth.ok) return reply(auth.status, { message: auth.message });
   const { guests, legs, cars, pickups } = await getWeddingData(b.weddingId);
 
   // Jo pickup claim ho chuke hain wo nahi badlenge. Baaki ka plan dobara banega.

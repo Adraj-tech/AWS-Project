@@ -9,13 +9,13 @@ import {
 
 export const TABLE = process.env.TABLE_NAME;
 
-export async function deleteItem(PK, SK) {
-  await doc.send(new DeleteCommand({ TableName: TABLE, Key: { PK, SK } }));
-}
-
 export const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   marshallOptions: { removeUndefinedValues: true },
 });
+
+export async function deleteItem(PK, SK) {
+  await doc.send(new DeleteCommand({ TableName: TABLE, Key: { PK, SK } }));
+}
 
 export const weddingKey = (id) => `WEDDING#${id}`;
 
@@ -66,9 +66,20 @@ export async function listItems(PK, prefix = "") {
   return items;
 }
 
-export async function createWedding(id, { name, date }) {
+// ownerSub: wedding banane wale host ki Cognito id. GSI1 se "meri weddings" bina Scan ke milti hain.
+export const ownerKeys = (ownerSub, weddingId) => ({ GSI1PK: `OWNER#${ownerSub}`, GSI1SK: weddingId });
+
+export async function createWedding(id, { name, date, ownerSub }) {
   return putItem(
-    { PK: weddingKey(id), SK: "META", type: "wedding", name, date, createdAt: new Date().toISOString() },
+    {
+      PK: weddingKey(id),
+      SK: "META",
+      type: "wedding",
+      name,
+      date,
+      createdAt: new Date().toISOString(),
+      ...(ownerSub && { ownerSub, ...ownerKeys(ownerSub, id) }),
+    },
     { createOnly: true }
   );
 }
@@ -99,8 +110,7 @@ export async function addCar(weddingId, carId, car) {
   return putItem(
     { PK: weddingKey(weddingId), SK: `CAR#${carId}`, type: "car", carId, seatsFree: car.seats, ...car },
     { createOnly: true }
-  );
-}
+  );}
 
 export async function addDriver(weddingId, driverId, driver) {
   return putItem(

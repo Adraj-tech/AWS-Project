@@ -1,4 +1,6 @@
 export type Car = { carId: string; name: string; driver: string; seats: number; wheelchair: boolean };
+import { AUTH_ON, getIdToken, signOut } from './auth';
+
 export type Guest = {
   guestId: string;
   name: string;
@@ -8,7 +10,11 @@ export type Guest = {
   train: string;
   arrival: string;
   delayMin: number;
+  train2?: string; // connecting train (optional)
+  departure2?: string; // when it leaves (HH:MM)
 };
+export type ParsedGuest = Omit<Guest, 'guestId' | 'delayMin'>;
+export type ParsedDelay = { train: string; delayMin: number };
 export type Pickup = {
   pickupId: string;
   guestId: string;
@@ -33,12 +39,20 @@ let mock: State = { cars: [], guests: [], pickups: [] };
 const id = () => Math.random().toString(36).slice(2, 8);
 
 async function send<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: object): Promise<T> {
+  const token = AUTH_ON ? await getIdToken() : null;
+  const headers: Record<string, string> = {};
+  if (body) headers['content-type'] = 'application/json';
+  if (token) headers.authorization = `Bearer ${token}`;
   const res = await fetch(`${API_URL}${path}`, {
     method,
-    headers: body ? { 'content-type': 'application/json' } : undefined,
+    headers: Object.keys(headers).length ? headers : undefined,
     body: body ? JSON.stringify({ weddingId: getWedding(), ...body }) : undefined,
   });
   const data = await res.json().catch(() => null);
+  if (res.status === 401 && token) {
+    signOut(); // token kharab ya expire: dobara login screen
+    location.reload();
+  }
   if (!res.ok) {
     throw Object.assign(new Error(data?.message ?? `Request failed (${res.status})`), { status: res.status });
   }
@@ -130,4 +144,16 @@ export async function removeWedding(weddingId: string, force = false) {
     return;
   }
   await send('DELETE', `/weddings?weddingId=${weddingId}&force=${force ? 1 : 0}`);
+}
+
+const NO_AI = 'The AI helper needs the AWS backend. It is not available in demo mode.';
+
+export async function parseGuestsText(text: string): Promise<ParsedGuest[]> {
+  if (DEMO) throw new Error(NO_AI);
+  return (await send<{ guests: ParsedGuest[] }>('POST', '/parse', { kind: 'guests', text })).guests;
+}
+
+export async function parseDelayText(text: string): Promise<ParsedDelay[]> {
+  if (DEMO) throw new Error(NO_AI);
+  return (await send<{ delays: ParsedDelay[] }>('POST', '/parse', { kind: 'delay', text })).delays;
 }

@@ -11,6 +11,10 @@ Parameters:
     Type: String
     Default: ''
     Description: Email that receives alerts (never commit it)
+  ModelId:
+    Type: String
+    Default: ''
+    Description: Bedrock model or inference profile ID for the AI helper. Empty turns the AI helper off.
 
 Conditions:
   HasEmail: !Not [!Equals [!Ref AlertEmail, '']]
@@ -32,7 +36,39 @@ Resources:
       CorsConfiguration:
         AllowOrigins: [!Ref AllowedOrigin]
         AllowMethods: [GET, POST, DELETE]
-        AllowHeaders: [content-type]
+        AllowHeaders: [content-type, authorization]
+      # Kharcha aur galat use se bachne ke liye: har route par request limit
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+      Auth:
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+              audience: [!Ref UserPoolClient]
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
 
   Table:
     Type: AWS::DynamoDB::Table
@@ -41,9 +77,17 @@ Resources:
       AttributeDefinitions:
         - {AttributeName: PK, AttributeType: S}
         - {AttributeName: SK, AttributeType: S}
+        - {AttributeName: GSI1PK, AttributeType: S}
+        - {AttributeName: GSI1SK, AttributeType: S}
       KeySchema:
         - {AttributeName: PK, KeyType: HASH}
         - {AttributeName: SK, KeyType: RANGE}
+      GlobalSecondaryIndexes:
+        - IndexName: ByOwner
+          KeySchema:
+            - {AttributeName: GSI1PK, KeyType: HASH}
+            - {AttributeName: GSI1SK, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
 
   AlertTopic:
     Type: AWS::SNS::Topic
@@ -85,10 +129,10 @@ Resources:
       Events:
         Route:
           Type: HttpApi
-          Properties: {ApiId: !Ref Api, Path: /cars, Method: POST}
+          Properties: {ApiId: !Ref Api, Path: /cars, Method: POST, Auth: {Authorizer: CognitoJwt}}
         RouteDelete:
           Type: HttpApi
-          Properties: {ApiId: !Ref Api, Path: /cars, Method: DELETE}
+          Properties: {ApiId: !Ref Api, Path: /cars, Method: DELETE, Auth: {Authorizer: CognitoJwt}}
 
   GuestsFunction:
     Type: AWS::Serverless::Function
@@ -99,10 +143,10 @@ Resources:
       Events:
         Route:
           Type: HttpApi
-          Properties: {ApiId: !Ref Api, Path: /guests, Method: POST}
+          Properties: {ApiId: !Ref Api, Path: /guests, Method: POST, Auth: {Authorizer: CognitoJwt}}
         RouteDelete:
           Type: HttpApi
-          Properties: {ApiId: !Ref Api, Path: /guests, Method: DELETE}
+          Properties: {ApiId: !Ref Api, Path: /guests, Method: DELETE, Auth: {Authorizer: CognitoJwt}}
 
   WeddingsFunction:
     Type: AWS::Serverless::Function
@@ -113,10 +157,10 @@ Resources:
       Events:
         List:
           Type: HttpApi
-          Properties: {ApiId: !Ref Api, Path: /weddings, Method: GET}
+          Properties: {ApiId: !Ref Api, Path: /weddings, Method: GET, Auth: {Authorizer: CognitoJwt}}
         Remove:
           Type: HttpApi
-          Properties: {ApiId: !Ref Api, Path: /weddings, Method: DELETE}
+          Properties: {ApiId: !Ref Api, Path: /weddings, Method: DELETE, Auth: {Authorizer: CognitoJwt}}
 
   PlannerFunction:
     Type: AWS::Serverless::Function
@@ -127,7 +171,7 @@ Resources:
       Events:
         Route:
           Type: HttpApi
-          Properties: {ApiId: !Ref Api, Path: /planner, Method: POST}
+          Properties: {ApiId: !Ref Api, Path: /planner, Method: POST, Auth: {Authorizer: CognitoJwt}}
 
   ClaimFunction:
     Type: AWS::Serverless::Function
@@ -155,6 +199,24 @@ Resources:
           Type: HttpApi
           Properties: {ApiId: !Ref Api, Path: /delay, Method: POST}
 
+  ParseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/parse.handler
+      Timeout: 30
+      Environment:
+        Variables:
+          MODEL_ID: !Ref ModelId
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource: '*'
+      Events:
+        Route:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Api, Path: /parse, Method: POST, Auth: {Authorizer: CognitoJwt}}
+
   StaleFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -173,4 +235,9 @@ Resources:
 Outputs:
   ApiUrl:
     Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com
-    
+  UserPoolClientId:
+    Description: Put this in Amplify as VITE_COGNITO_CLIENT_ID
+    Value: !Ref UserPoolClient
+  CognitoRegion:
+    Description: Put this in Amplify as VITE_COGNITO_REGION
+    Value: !Ref AWS::Region

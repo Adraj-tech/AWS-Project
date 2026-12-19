@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { addGuest } from '../db/client.mjs';
 import { toMinutes } from '../core/planner.mjs';
-import { ensureWedding, removeGuest } from '../db/store.mjs';
-import { parse, reply, validId } from '../http.mjs';
+import { authorizeWedding } from '../db/owner.mjs';
+import { removeGuest } from '../db/store.mjs';
+import { parse, reply, userOf, validId } from '../http.mjs';
 
 const TIME = /^\d{2}:\d{2}$/;
 
@@ -23,7 +24,8 @@ async function createGuest(event) {
     legs.push({ trainNo: String(b.train2), from: 'Junction', to: 'Patna', eta: toMinutes(b.departure2) });
   }
 
-  await ensureWedding(b.weddingId);
+  const auth = await authorizeWedding(b.weddingId, userOf(event));
+  if (!auth.ok) return reply(auth.status, { message: auth.message });
   const guestId = randomUUID().slice(0, 8);
   await addGuest(b.weddingId, guestId, {
     name: String(b.name),
@@ -44,6 +46,8 @@ export const handler = async (event) => {
     if (!validId(q.weddingId) || !validId(q.guestId)) {
       return reply(400, { message: 'weddingId and guestId are required' });
     }
+    const auth = await authorizeWedding(q.weddingId, userOf(event), { createIfMissing: false });
+    if (!auth.ok) return reply(auth.status, { message: auth.message });
     const r = await removeGuest(q.weddingId, q.guestId);
     return r.ok ? reply(200, { ok: true }) : reply(r.status, { message: r.message });
   }

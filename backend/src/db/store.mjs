@@ -1,17 +1,13 @@
 import { guestStatus } from '../core/planner.mjs';
-import { createWedding, deleteItem, getItem, getWeddingData, weddingKey } from './client.mjs';
-
-export async function ensureWedding(weddingId) {
-  if (await getItem(weddingKey(weddingId), 'META')) return;
-  try {
-    await createWedding(weddingId, { name: 'Wedding', date: '' });
-  } catch (err) {
-    if (err.name !== 'ConditionalCheckFailedException') throw err;
-  }
-}
+import { deleteItem, getWeddingData, weddingKey } from './client.mjs';
 
 export const delayOf = (legs, guestId) =>
   legs.find((l) => l.guestId === guestId && l.legNo === 1)?.delayMin ?? 0;
+
+function secondLeg(legs, guestId) {
+  const l = legs.find((x) => x.guestId === guestId && x.legNo === 2);
+  return l ? { train2: l.trainNo, departure2: hhmm(l.eta) } : {};
+}
 
 // Sirf 2 ya zyada legs wale mehman ka connection status hota hai
 export function riskOf(guest, legs) {
@@ -19,9 +15,14 @@ export function riskOf(guest, legs) {
   return mine.length > 1 ? guestStatus(guest, mine).status : undefined;
 }
 
-// Database ka data frontend ke shape mein badalta hai
+const hhmm = (min) => {
+  const x = ((min % 1440) + 1440) % 1440;
+  return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
+};
+
+// Database ka data frontend ke shape mein badalta hai.
+// GET /state sabke liye khula hai (driver link), isliye ye kuch create nahi karta.
 export async function loadState(weddingId) {
-  await ensureWedding(weddingId);
   const { guests, legs, cars, pickups } = await getWeddingData(weddingId);
   const guestById = new Map(guests.map((g) => [g.guestId, g]));
 
@@ -42,6 +43,8 @@ export async function loadState(weddingId) {
       train: g.train,
       arrival: g.arrival,
       delayMin: delayOf(legs, g.guestId),
+      // Doosri train (connection) ho to uska number aur chhutne ka time
+      ...secondLeg(legs, g.guestId),
     })),
     pickups: pickups.map((p) => ({
       pickupId: p.pickupId,

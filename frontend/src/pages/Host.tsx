@@ -15,6 +15,8 @@ import { useStation } from '../api/useStation';
 import CarForm from '../components/CarForm';
 import Chip from '../components/Chip';
 import GuestForm from '../components/GuestForm';
+import PasteDelay from '../components/PasteDelay';
+import PasteGuests from '../components/PasteGuests';
 import { byArrival, effectiveArrival } from '../lib/time';
 
 const riskTone = { safe: 'ok', risk: 'warn', missed: 'bad' } as const;
@@ -162,6 +164,14 @@ export default function Host() {
       </div>
 
       <section>
+        <h2>AI helper</h2>
+        <div className="grid">
+          <PasteGuests run={run} />
+          <PasteDelay guests={guests} run={run} />
+        </div>
+      </section>
+
+      <section>
         <h2>Cars</h2>
         {cars.length === 0 ? (
           <p className="empty">No cars yet. Add your first car above.</p>
@@ -220,6 +230,7 @@ export default function Host() {
                       {g.train}, arrives {effectiveArrival(g)}
                       {g.delayMin > 0 && <> (pehle {g.arrival})</>}
                     </p>
+                    {g.train2 && <p className="meta">Then {g.train2}, leaves {g.departure2}</p>}
                     <div className="chips">
                       {g.elderly && <Chip>Elderly</Chip>}
                       {g.wheelchair && <Chip>Wheelchair</Chip>}

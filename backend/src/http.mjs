@@ -14,3 +14,6 @@ export function parse(event) {
 }
 
 export const validId = (id) => typeof id === 'string' && /^[\w-]{1,40}$/.test(id);
+
+// Cognito JWT authorizer ke baad user ki id (sub). Login nahi hai to null.
+export const userOf = (event) => event.requestContext?.authorizer?.jwt?.claims?.sub ?? null;
